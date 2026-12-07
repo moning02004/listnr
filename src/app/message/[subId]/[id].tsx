@@ -5,7 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme';
 import { monoLines } from '@/components/MonoLines';
-import { subName, useData } from '@/store/data';
+import { serverDetail, subName, useData, useServer } from '@/store/data';
 import { Markdown } from '@/components/Markdown';
 import { BackHeader, Screen } from '@/components/Screen';
 import { Icon, type IconName } from '@/components/Icon';
@@ -19,6 +19,7 @@ export default function MessageDetail() {
   const insets = useSafeAreaInsets();
   const sub = useData((s) => s.subscriptions.find((x) => x.id === subId));
   const m = useData((s) => s.messages[subId ?? '']?.find((x) => x.id === id));
+  const server = useServer(sub?.serverId);
 
   if (!sub || !m) {
     return (
@@ -32,7 +33,7 @@ export default function MessageDetail() {
 
   const meta: { label: string; value: string; link?: boolean; mono?: boolean }[] = [
     { label: '토픽', value: sub.topic },
-    { label: '서버', value: hostOf(sub.server) },
+    ...(server ? [{ label: '서버', value: serverDetail(server) }] : []),
     ...(m.click ? [{ label: '클릭 시 열기', value: hostOf(m.click), link: true }] : []),
     { label: '메시지 ID', value: m.id, mono: true },
   ];

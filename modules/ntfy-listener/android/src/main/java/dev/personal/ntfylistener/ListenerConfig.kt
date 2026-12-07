@@ -10,7 +10,9 @@ import java.util.Calendar
 // name: 앱에서 정한 표시 이름 (알림에 보여 준다)
 data class TopicConfig(val id: String, val topic: String, val name: String, val muted: Boolean)
 
+// id: 앱의 서버 id. 같은 주소라도 인증이 다르면 서버가 따로 있어서 주소 대신 이것으로 구분한다
 data class ServerConfig(
+  val id: String,
   val url: String,
   val auth: String,
   val username: String,
@@ -69,8 +71,10 @@ data class ListenerConfig(
       val list = (0 until servers.length()).map { i ->
         val s = servers.getJSONObject(i)
         val topics = s.getJSONArray("topics")
+        val url = s.getString("url").trimEnd('/')
         ServerConfig(
-          url = s.getString("url").trimEnd('/'),
+          id = s.optString("id").ifEmpty { url }, // 예전 설정에는 id가 없다
+          url = url,
           auth = s.optString("auth", "none"),
           username = s.optString("username", ""),
           secret = s.optString("secret", ""),

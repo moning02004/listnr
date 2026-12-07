@@ -50,15 +50,19 @@ export const PRIORITY_LABEL: Record<Priority, string> = {
 
 export type AuthType = 'none' | 'basic' | 'token';
 
+// 같은 주소라도 이름이나 인증이 다르면 서로 다른 서버로 따로 저장한다.
+// 그래서 한 서버에 계정이 여럿이어도 계정마다 다른 토픽을 구독할 수 있다.
 export type Server = {
+  id: string; // 앱 안에서 서버를 가리키는 값. 예전에 저장된 서버는 주소가 그대로 id다
+  name?: string; // 앱에서만 쓰는 표시 이름. 없으면 주소를 보여 준다
   url: string; // 끝에 / 없는 주소. 예: https://ntfy.example.com
   auth: AuthType;
-  username?: string; // 비밀번호와 토큰은 SecureStore에 따로 저장
+  username?: string; // 비밀번호와 토큰은 SecureStore에 서버 id로 따로 저장
 };
 
 export type Subscription = {
   id: string;
-  server: string; // Server.url
+  serverId: string; // Server.id
   topic: string;
   name?: string; // 앱에서만 쓰는 표시 이름. 없으면 topic을 보여 준다
   muted: boolean; // 예전 '알림 끄기' 값. 지금은 화면에서 바꿀 수 없어서 항상 false

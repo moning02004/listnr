@@ -4,6 +4,7 @@
 // 흐름: 앱이 화면에 나오면
 //   1) 구독마다 놓친 메시지를 poll로 한 번에 가져오고
 //   2) 서버마다 WebSocket 하나로 그 서버의 토픽을 모두 구독한다 (/토픽1,토픽2/ws)
+//      같은 주소라도 인증이 다른 서버는 따로 저장되므로 연결도 따로 연다
 // 앱이 뒤로 가면 연결을 닫는다.
 
 import { useEffect } from 'react';
@@ -15,30 +16,30 @@ import { useStatus } from '@/store/status';
 import { useSettings } from '@/store/settings';
 
 type Conn = {
-  key: string; // 서버 주소 + 토픽 목록. 바뀌면 다시 연결한다
+  key: string; // 서버 주소·인증 + 토픽 목록. 바뀌면 다시 연결한다
   ws: WebSocket | null;
   retry: number;
   timer?: ReturnType<typeof setTimeout>;
   closed: boolean;
 };
 
-const conns = new Map<string, Conn>(); // 서버 주소 → 연결
+const conns = new Map<string, Conn>(); // 서버 id → 연결
 
 function wsUrl(server: string, topics: string[], since: number) {
   const base = server.replace(/^http/, 'ws'); // https → wss, http → ws
   return `${base}/${topics.join(',')}/ws?since=${since}`;
 }
 
-function handleEvent(serverUrl: string, e: NtfyEvent) {
+function handleEvent(serverId: string, e: NtfyEvent) {
   if (e.event !== 'message' && e.event !== 'message_delete' && e.event !== 'message_clear') return;
   const { subscriptions, addEvents } = useData.getState();
-  const sub = subscriptions.find((s) => s.server === serverUrl && s.topic === e.topic);
+  const sub = subscriptions.find((s) => s.serverId === serverId && s.topic === e.topic);
   if (sub) addEvents(sub.id, [e]);
 }
 
 // 구독 하나의 놓친 메시지 가져오기 (당겨서 새로고침에도 쓴다)
 export async function refreshSubscription(sub: Subscription) {
-  const server = useData.getState().servers.find((s) => s.url === sub.server);
+  const server = useData.getState().servers.find((s) => s.id === sub.serverId);
   if (!server) return;
   const events = await poll(server, sub.topic, sub.lastId ?? 'all');
   useData.getState().addEvents(sub.id, events);
@@ -46,16 +47,16 @@ export async function refreshSubscription(sub: Subscription) {
 
 async function open(server: Server, topics: string[], key: string) {
   const setStatus = useStatus.getState().setStatus;
-  const conn: Conn = conns.get(server.url) ?? { key, ws: null, retry: 0, closed: false };
+  const conn: Conn = conns.get(server.id) ?? { key, ws: null, retry: 0, closed: false };
   conn.key = key;
   conn.closed = false;
-  conns.set(server.url, conn);
-  setStatus(server.url, 'connecting');
+  conns.set(server.id, conn);
+  setStatus(server.id, 'connecting');
 
   const startedAt = Math.floor(Date.now() / 1000) - 5;
 
   // 1) 놓친 메시지 채우기
-  const subs = useData.getState().subscriptions.filter((s) => s.server === server.url);
+  const subs = useData.getState().subscriptions.filter((s) => s.serverId === server.id);
   try {
     await Promise.all(subs.map(refreshSubscription));
   } catch {
@@ -78,17 +79,17 @@ async function open(server: Server, topics: string[], key: string) {
 
   ws.onopen = () => {
     conn.retry = 0;
-    setStatus(server.url, 'connected');
+    setStatus(server.id, 'connected');
   };
   ws.onmessage = (msg) => {
     try {
-      handleEvent(server.url, JSON.parse(String(msg.data)));
+      handleEvent(server.id, JSON.parse(String(msg.data)));
     } catch {}
   };
-  ws.onerror = () => setStatus(server.url, 'error');
+  ws.onerror = () => setStatus(server.id, 'error');
   ws.onclose = () => {
     if (conn.ws !== ws || conn.closed) return;
-    setStatus(server.url, 'error');
+    setStatus(server.id, 'error');
     // 1초, 2초, 4초 … 최대 30초 간격으로 다시 연결
     const wait = Math.min(30000, 1000 * 2 ** conn.retry++);
     conn.timer = setTimeout(() => {
@@ -97,15 +98,15 @@ async function open(server: Server, topics: string[], key: string) {
   };
 }
 
-function close(url: string) {
-  const conn = conns.get(url);
+function close(id: string) {
+  const conn = conns.get(id);
   if (!conn) return;
   conn.closed = true;
   if (conn.timer) clearTimeout(conn.timer);
   conn.ws?.close();
   conn.ws = null;
-  conns.delete(url);
-  useStatus.getState().setStatus(url, 'idle');
+  conns.delete(id);
+  useStatus.getState().setStatus(id, 'idle');
 }
 
 // 지금 구독 목록에 맞게 연결을 열고 닫는다
@@ -113,28 +114,28 @@ function reconcile() {
   const { servers, subscriptions } = useData.getState();
   const wanted = new Map<string, { server: Server; topics: string[] }>();
   for (const sub of subscriptions) {
-    const server = servers.find((s) => s.url === sub.server);
+    const server = servers.find((s) => s.id === sub.serverId);
     if (!server) continue;
-    const entry = wanted.get(server.url) ?? { server, topics: [] };
+    const entry = wanted.get(server.id) ?? { server, topics: [] };
     entry.topics.push(sub.topic);
-    wanted.set(server.url, entry);
+    wanted.set(server.id, entry);
   }
 
-  for (const url of [...conns.keys()]) {
-    if (!wanted.has(url)) close(url);
+  for (const id of [...conns.keys()]) {
+    if (!wanted.has(id)) close(id);
   }
-  for (const [url, { server, topics }] of wanted) {
+  for (const [id, { server, topics }] of wanted) {
     const sorted = [...new Set(topics)].sort();
-    const key = `${url}|${server.auth}|${server.username ?? ''}|${sorted.join(',')}`;
-    const conn = conns.get(url);
+    const key = `${server.url}|${server.auth}|${server.username ?? ''}|${sorted.join(',')}`;
+    const conn = conns.get(id);
     if (conn && conn.key === key) continue;
-    if (conn) close(url);
+    if (conn) close(id);
     open(server, sorted, key);
   }
 }
 
 function closeAll() {
-  for (const url of [...conns.keys()]) close(url);
+  for (const id of [...conns.keys()]) close(id);
 }
 
 // 루트 레이아웃에서 한 번 부르면 된다
@@ -170,7 +171,7 @@ export function useLiveSync() {
 }
 
 // 인증 정보를 바꿨을 때처럼 키가 같아도 강제로 다시 연결하고 싶을 때
-export function reconnectServer(url: string) {
-  close(url);
+export function reconnectServer(id: string) {
+  close(id);
   reconcile();
 }

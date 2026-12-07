@@ -37,7 +37,7 @@ export function authQueryParam(headers: Record<string, string>): string | null {
 
 export async function authHeaders(server: Server): Promise<Record<string, string>> {
   if (server.auth === 'none') return {};
-  return makeAuthHeader(server, await getSecret(server.url));
+  return makeAuthHeader(server, await getSecret(server.id));
 }
 
 // ---------- 오류 ----------
