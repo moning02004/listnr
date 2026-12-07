@@ -115,7 +115,7 @@ class ListenerService : Service() {
     }
   }
 
-  private inner class Connection(private val server: ServerConfig) : Thread("ntfy-${server.url}") {
+  private inner class Connection(private val server: ServerConfig) : Thread("ntfy-${server.id}") {
     @Volatile private var stopped = false
     @Volatile private var socket: WebSocket? = null
     @Volatile private var retry = 0
@@ -146,7 +146,7 @@ class ListenerService : Service() {
     // 연결이 끊길 때까지 이 스레드에서 기다렸다가 돌아온다. 메시지는 OkHttp 스레드에서 처리된다.
     private fun connectOnce() {
       val topics = server.topics.joinToString(",") { it.topic }
-      val since = SeenState.since(this@ListenerService, server.url)
+      val since = SeenState.since(this@ListenerService, server.id)
       val url = "${server.url}/$topics/ws" + (since?.let { "?since=" + URLEncoder.encode(it, "UTF-8") } ?: "")
       val request = Request.Builder()
         .url(url)
@@ -209,10 +209,10 @@ class ListenerService : Service() {
     val time = e.optLong("time")
     val topicName = e.optString("topic")
     val topic = server.topics.find { it.topic == topicName } ?: return
-    if (!SeenState.markSeen(this, server.url, id, time)) return // 이미 처리한 메시지
+    if (!SeenState.markSeen(this, server.id, id, time)) return // 이미 처리한 메시지
 
     val seq = e.optString("sequence_id").ifEmpty { id }
-    val notifId = (server.url + "|" + topicName + "|" + seq).hashCode()
+    val notifId = (server.id + "|" + topicName + "|" + seq).hashCode()
 
     when (e.optString("event")) {
       "message_delete", "message_clear" -> notifications.cancel(notifId)
@@ -253,7 +253,7 @@ class ListenerService : Service() {
       .setShowWhen(true)
       .setAutoCancel(true)
       .setContentIntent(pending)
-      .setGroup(server.url + "|" + topic.topic)
+      .setGroup(server.id + "|" + topic.topic)
       .setPriority(
         when (priority) {
           1 -> NotificationCompat.PRIORITY_MIN
@@ -320,7 +320,7 @@ class ListenerService : Service() {
   }
 }
 
-// 서버별로 "어디까지 받았는지"를 저장해서, 다시 연결할 때 놓친 메시지만 받고 같은 알림을 두 번 띄우지 않는다.
+// 서버(id)별로 "어디까지 받았는지"를 저장해서, 다시 연결할 때 놓친 메시지만 받고 같은 알림을 두 번 띄우지 않는다.
 private object SeenState {
   private const val MAX_SEEN = 100
 

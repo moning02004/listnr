@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import { useTheme } from '@/theme';
-import { useData } from '@/store/data';
+import { serverLabel, useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { getSecret } from '@/store/secrets';
 import { checkAccess, makeAuthHeader, NtfyError, randomTopic, TOPIC_RE } from '@/ntfy/client';
@@ -15,18 +15,19 @@ import { ServerEditor, authLabel } from '@/components/ServerEditor';
 import { Button, Field, SHADOW, T, Toggle } from '@/components/ui';
 import { hostOf } from '@/utils/format';
 
-const PUBLIC: Server = { url: DEFAULT_SERVER, auth: 'none' };
+const PUBLIC: Server = { id: DEFAULT_SERVER, url: DEFAULT_SERVER, auth: 'none' };
 
 // 내 서버를 먼저, 공용 서버(ntfy.sh)는 맨 뒤에 둔다. 공용 서버는 등록하지 않았어도 항상 고를 수 있다.
+// 같은 주소라도 계정(인증)이 다르면 따로 보여 준다.
 function serverChoices(servers: Server[]): Server[] {
-  const own = servers.filter((s) => s.url !== DEFAULT_SERVER);
-  return [...own, servers.find((s) => s.url === DEFAULT_SERVER) ?? PUBLIC];
+  const own = servers.filter((s) => s.id !== DEFAULT_SERVER);
+  return [...own, servers.find((s) => s.id === DEFAULT_SERVER) ?? PUBLIC];
 }
 
 // 기본 선택: 설정의 기본 서버가 내 서버면 그것, 아니면 첫 번째 내 서버, 내 서버가 없으면 공용 서버
 function initialServer(servers: Server[], defaultServer: string): string {
-  const own = servers.filter((s) => s.url !== DEFAULT_SERVER);
-  return own.find((s) => s.url === defaultServer)?.url ?? own[0]?.url ?? DEFAULT_SERVER;
+  const own = servers.filter((s) => s.id !== DEFAULT_SERVER);
+  return own.find((s) => s.id === defaultServer)?.id ?? own[0]?.id ?? DEFAULT_SERVER;
 }
 
 export default function SubscribeScreen() {
@@ -47,8 +48,8 @@ export default function SubscribeScreen() {
     if (!TOPIC_RE.test(name)) {
       return Alert.alert('토픽 이름을 확인해 주세요', '영문, 숫자, -, _ 만 쓸 수 있고 64자까지 가능해요.');
     }
-    const server = choices.find((s) => s.url === selected) ?? PUBLIC;
-    const secret = server.auth === 'none' ? null : await getSecret(server.url);
+    const server = choices.find((s) => s.id === selected) ?? PUBLIC;
+    const secret = server.auth === 'none' ? null : await getSecret(server.id);
 
     setBusy(true);
     try {
@@ -62,8 +63,8 @@ export default function SubscribeScreen() {
 
     const store = useData.getState();
     // 공용 서버는 처음 구독할 때 목록에 등록한다
-    if (!servers.some((s) => s.url === server.url)) store.upsertServer(server);
-    const sub = store.addSubscription(server.url, name, instant);
+    if (!servers.some((s) => s.id === server.id)) store.upsertServer(server);
+    const sub = store.addSubscription(server.id, name, instant);
     setBusy(false);
     router.replace(`/topic/${sub.id}`);
   };
@@ -118,14 +119,14 @@ export default function SubscribeScreen() {
               서버
             </T>
             {choices.map((s) => {
-              const on = s.url === selected;
-              const isPublic = s.url === DEFAULT_SERVER;
+              const on = s.id === selected;
+              const isPublic = s.id === DEFAULT_SERVER;
               return (
                 <Pressable
-                  key={s.url}
+                  key={s.id}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: on }}
-                  onPress={() => setSelected(s.url)}
+                  onPress={() => setSelected(s.id)}
                   style={{
                     minHeight: 60,
                     paddingHorizontal: 16,
@@ -143,10 +144,12 @@ export default function SubscribeScreen() {
                   <Radio on={on} />
                   <View style={{ flex: 1, gap: 2 }}>
                     <T size={15} weight={on ? 'medium' : 'regular'} numberOfLines={1}>
-                      {hostOf(s.url)}
+                      {serverLabel(s)}
                     </T>
                     <T size={12} color={c.muted} numberOfLines={1}>
-                      {isPublic && s.auth === 'none' ? '공용 · 인증 없음' : authLabel(s)}
+                      {[s.name ? hostOf(s.url) : null, isPublic && s.auth === 'none' ? '공용 · 인증 없음' : authLabel(s)]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </T>
                   </View>
                 </Pressable>

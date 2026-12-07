@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { useTheme, ACCENTS, type AccentKey } from '@/theme';
-import { useData } from '@/store/data';
+import { serverLabel, useData } from '@/store/data';
 import { useSettings, type ThemeSetting } from '@/store/settings';
 import { useStatus, STATUS_LABEL, type ConnState } from '@/store/status';
 import { checkHealth } from '@/ntfy/client';
@@ -39,9 +39,9 @@ export default function SettingsScreen() {
   // 실시간 연결이 없는 서버(구독이 없는 서버)는 따로 상태를 확인한다
   useEffect(() => {
     servers.forEach(async (s) => {
-      if (liveStatus[s.url]) return;
+      if (liveStatus[s.id]) return;
       const ok = await checkHealth(s.url);
-      setChecked((prev) => ({ ...prev, [s.url]: ok ? 'connected' : 'error' }));
+      setChecked((prev) => ({ ...prev, [s.id]: ok ? 'connected' : 'error' }));
     });
   }, [servers]);
 
@@ -51,7 +51,7 @@ export default function SettingsScreen() {
     return () => sub.remove();
   }, []);
 
-  const statusOf = (url: string): ConnState => liveStatus[url] ?? checked[url] ?? 'connecting';
+  const statusOf = (id: string): ConnState => liveStatus[id] ?? checked[id] ?? 'connecting';
 
   return (
     <Screen>
@@ -62,11 +62,11 @@ export default function SettingsScreen() {
           <SectionLabel>서버</SectionLabel>
           <Card style={{ paddingVertical: 4 }}>
             {servers.map((s, i) => {
-              const count = subscriptions.filter((x) => x.server === s.url).length;
-              const st = statusOf(s.url);
-              const isDefault = settings.defaultServer === s.url;
+              const count = subscriptions.filter((x) => x.serverId === s.id).length;
+              const st = statusOf(s.id);
+              const isDefault = settings.defaultServer === s.id;
               return (
-                <View key={s.url}>
+                <View key={s.id}>
                   {i > 0 && <Divider inset={68} />}
                   <Pressable
                     onPress={() => setEditing(s)}
@@ -93,7 +93,7 @@ export default function SettingsScreen() {
                     </View>
                     <View style={{ flex: 1, gap: 2 }}>
                       <T size={15} weight="medium" numberOfLines={1}>
-                        {hostOf(s.url)}
+                        {serverLabel(s)}
                       </T>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                         <StatusDot ok={st === 'connected'} />
@@ -102,7 +102,7 @@ export default function SettingsScreen() {
                         </T>
                       </View>
                       <T size={12} color={c.muted} numberOfLines={1}>
-                        {authLabel(s)}
+                        {[s.name ? hostOf(s.url) : null, authLabel(s)].filter(Boolean).join(' · ')}
                       </T>
                     </View>
                     <Icon name="chevronRight" size={18} color={c.faint} strokeWidth={2} />

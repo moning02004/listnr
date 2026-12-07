@@ -37,13 +37,14 @@ async function buildConfig() {
   const instantSubs = subscriptions.filter((s) => s.instant);
   const out = [];
   for (const server of servers) {
-    const subs = instantSubs.filter((s) => s.server === server.url);
+    const subs = instantSubs.filter((s) => s.serverId === server.id);
     if (subs.length === 0) continue;
     out.push({
+      id: server.id,
       url: server.url,
       auth: server.auth,
       username: server.username ?? '',
-      secret: server.auth === 'none' ? '' : ((await getSecret(server.url)) ?? ''),
+      secret: server.auth === 'none' ? '' : ((await getSecret(server.id)) ?? ''),
       topics: subs.map((s) => ({ id: s.id, topic: s.topic, name: subName(s), muted: s.muted })),
     });
   }
@@ -75,7 +76,7 @@ export function useBackgroundSync() {
       const { quiet, urgentBypass, background } = useSettings.getState();
       return JSON.stringify([
         servers,
-        subscriptions.map((s) => [s.id, s.server, s.topic, s.name, s.muted, s.instant]),
+        subscriptions.map((s) => [s.id, s.serverId, s.topic, s.name, s.muted, s.instant]),
         quiet,
         urgentBypass,
         background,

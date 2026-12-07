@@ -4,13 +4,13 @@ import { Alert, Platform, RefreshControl, SectionList, ToastAndroid, View } from
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme';
-import { subName, useData } from '@/store/data';
+import { serverLabel, subName, useData, useServer } from '@/store/data';
 import { refreshSubscription } from '@/ntfy/live';
 import { BackHeader, Screen } from '@/components/Screen';
 import { Icon, MoreIcon } from '@/components/Icon';
 import { Button, Field, IconButton, Sheet, SheetRow, T } from '@/components/ui';
 import { MessageCard } from '@/components/MessageCard';
-import { dayLabel, hostOf } from '@/utils/format';
+import { dayLabel } from '@/utils/format';
 import type { StoredMessage } from '@/ntfy/types';
 
 export default function TopicScreen() {
@@ -19,6 +19,7 @@ export default function TopicScreen() {
   const insets = useSafeAreaInsets();
 
   const sub = useData((s) => s.subscriptions.find((x) => x.id === id));
+  const server = useServer(sub?.serverId);
   const list = useData((s) => s.messages[id ?? '']);
   const { updateSubscription, markAllRead, removeSubscription } = useData.getState();
 
@@ -105,7 +106,7 @@ export default function TopicScreen() {
     <Screen>
       <BackHeader
         title={subName(sub)}
-        subtitle={sub.name ? `${hostOf(sub.server)}/${sub.topic}` : hostOf(sub.server)}
+        subtitle={[server ? serverLabel(server) : null, sub.name ? sub.topic : null].filter(Boolean).join('/')}
         right={
           <>
             <IconButton label={sub.instant ? '즉시 전달 끄기' : '즉시 전달 켜기'} onPress={toggleInstant}>

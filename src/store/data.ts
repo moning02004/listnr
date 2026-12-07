@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { jsonStorage } from './storage';
+import { hostOf } from '@/utils/format';
 import type { NtfyEvent, Priority, Server, StoredMessage, Subscription } from '@/ntfy/types';
 
 // 서버, 구독, 받은 메시지를 들고 있는 저장소.
@@ -14,9 +15,9 @@ type DataState = {
   messages: Record<string, StoredMessage[]>; // 구독 id → 메시지 (최신이 앞)
 
   upsertServer: (server: Server) => void;
-  removeServer: (url: string) => void;
+  removeServer: (id: string) => void;
 
-  addSubscription: (server: string, topic: string, instant: boolean) => Subscription;
+  addSubscription: (serverId: string, topic: string, instant: boolean) => Subscription;
   updateSubscription: (id: string, patch: Partial<Subscription>) => void;
   removeSubscription: (id: string) => void;
 
@@ -32,6 +33,8 @@ export const normalizeUrl = (url: string) => {
   if (u && !/^https?:\/\//.test(u)) u = 'https://' + u;
   return u;
 };
+
+export const newId = () => Math.random().toString(36).slice(2, 10);
 
 const toStored = (subId: string, e: NtfyEvent): StoredMessage => ({
   id: e.id,
@@ -58,17 +61,19 @@ export const useData = create<DataState>()(
 
       upsertServer: (server) =>
         set((s) => ({
-          servers: [...s.servers.filter((x) => x.url !== server.url), server],
+          servers: s.servers.some((x) => x.id === server.id)
+            ? s.servers.map((x) => (x.id === server.id ? server : x))
+            : [...s.servers, server],
         })),
 
-      removeServer: (url) => set((s) => ({ servers: s.servers.filter((x) => x.url !== url) })),
+      removeServer: (id) => set((s) => ({ servers: s.servers.filter((x) => x.id !== id) })),
 
-      addSubscription: (server, topic, instant) => {
-        const existing = get().subscriptions.find((x) => x.server === server && x.topic === topic);
+      addSubscription: (serverId, topic, instant) => {
+        const existing = get().subscriptions.find((x) => x.serverId === serverId && x.topic === topic);
         if (existing) return existing;
         const sub: Subscription = {
-          id: Math.random().toString(36).slice(2, 10),
-          server,
+          id: newId(),
+          serverId,
           topic,
           muted: false,
           instant,
@@ -148,12 +153,21 @@ export const useData = create<DataState>()(
       storage: jsonStorage,
       // 함수는 저장하지 않고 데이터만 저장한다
       partialize: (s) => ({ servers: s.servers, subscriptions: s.subscriptions, messages: s.messages }),
-      version: 1,
-      // v1: 토픽별 '알림 끄기'를 없앴다. 꺼져 있던 토픽이 그대로 묻히지 않도록 다시 켠다.
+      version: 2,
       migrate: (persisted, version) => {
-        const state = persisted as { subscriptions?: Subscription[] };
+        const state = persisted as { servers?: Server[]; subscriptions?: (Subscription & { server?: string })[] };
+        // v1: 토픽별 '알림 끄기'를 없앴다. 꺼져 있던 토픽이 그대로 묻히지 않도록 다시 켠다.
         if (version < 1 && state.subscriptions) {
           state.subscriptions = state.subscriptions.map((s) => ({ ...s, muted: false }));
+        }
+        // v2: 서버를 주소가 아니라 id로 구분한다. 예전 서버는 주소를 그대로 id로 써서
+        // SecureStore에 저장된 비밀번호와 설정의 기본 서버 값을 그대로 이어 쓴다.
+        if (version < 2) {
+          state.servers = (state.servers ?? []).map((s) => ({ ...s, id: s.id ?? s.url }));
+          state.subscriptions = (state.subscriptions ?? []).map(({ server, ...s }) => ({
+            ...s,
+            serverId: s.serverId ?? server ?? '',
+          }));
         }
         return state as never;
       },
@@ -162,5 +176,10 @@ export const useData = create<DataState>()(
 );
 
 // 자주 쓰는 계산들
+export const useServer = (serverId: string | undefined) => useData((s) => s.servers.find((x) => x.id === serverId));
+// 서버 이름이 있으면 '이름 (주소)', 없으면 주소만
+export const serverDetail = (server: Pick<Server, 'name' | 'url'>) =>
+  server.name?.trim() ? `${server.name.trim()} (${hostOf(server.url)})` : hostOf(server.url);
+export const serverLabel = (server: Pick<Server, 'name' | 'url'>) => server.name?.trim() || hostOf(server.url);
 export const subName = (sub: Subscription) => sub.name?.trim() || sub.topic;
 export const unreadCount = (list: StoredMessage[] | undefined) => (list ?? []).reduce((n, m) => n + (m.read ? 0 : 1), 0);

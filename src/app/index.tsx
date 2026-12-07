@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { FlatList, Pressable, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { useTheme } from '@/theme';
-import { subName, useData, unreadCount } from '@/store/data';
+import { subName, useData, useServer, unreadCount } from '@/store/data';
 import { Icon, iconForTopic } from '@/components/Icon';
 import { BottomBar, Screen } from '@/components/Screen';
 import { Button, Card, CountBadge, Divider, IconButton, SectionLabel, SHADOW, T } from '@/components/ui';
@@ -108,7 +108,9 @@ export default function Home() {
 function TopicRow({ row, first, lastRow }: { row: Row; first: boolean; lastRow: boolean }) {
   const { c, isDark } = useTheme();
   const { sub, last, unread } = row;
-  const selfHosted = sub.server !== DEFAULT_SERVER;
+  const server = useServer(sub.serverId);
+  // 서버 이름이 있으면 그 이름을, 없으면 공용 서버가 아닐 때 '내 서버'를 붙인다 (같은 토픽을 계정별로 구독했을 때 구분용)
+  const badge = server?.name?.trim() || (server && server.url !== DEFAULT_SERVER ? '내 서버' : null);
   const preview = last ? last.title || last.message : '아직 받은 메시지가 없어요';
 
   return (
@@ -147,10 +149,10 @@ function TopicRow({ row, first, lastRow }: { row: Row; first: boolean; lastRow: 
             <T size={16} weight="bold" numberOfLines={1} style={{ flexShrink: 1 }}>
               {subName(sub)}
             </T>
-            {selfHosted && (
+            {badge && (
               <View style={{ backgroundColor: c.surface, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                <T size={11} color={c.muted}>
-                  내 서버
+                <T size={11} color={c.muted} numberOfLines={1}>
+                  {badge}
                 </T>
               </View>
             )}
